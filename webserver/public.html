@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Room occupancy</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #fff; color: #000; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 16px; margin: 0 auto 0 0; }
+  button { font: inherit; background: #fff; color: #000; border: 1px solid #000; padding: 2px 8px; cursor: pointer; }
+  .note { color: #555; font-size: 12px; margin: 0 0 12px; }
+  .wrap { overflow-x: auto; }
+  .room { margin: 0 0 20px; min-width: 620px; }
+  .room h2 { font-size: 14px; margin: 0 0 4px; }
+  .room h2 small { font-weight: normal; margin-left: 8px; }
+  .grid { display: grid; grid-template-columns: 84px repeat(48, minmax(0, 1fr)); gap: 2px; align-items: center; }
+  .grid .t { grid-column: span 4; font-size: 11px; color: #555; }
+  .c { height: 18px; border: 1px solid #000; background: #fff; }
+  .c.x { background: #000; }
+  .c.now { outline: 2px solid #e03131; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Group study rooms</h1>
+  <button id="prev" aria-label="Previous day">‹</button>
+  <span id="date"></span>
+  <button id="next" aria-label="Next day">›</button>
+  <button id="today">Today</button>
+</header>
+<p class="note">Each box is 30 minutes. Black = booked / occupied. Occupied means motion, with gaps under 5 min joined. <span id="updated"></span></p>
+<div class="wrap" id="rooms"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const pad = (n) => String(n).padStart(2, '0');
+const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+let date = null; // null = server's today
+
+async function load() {
+  const res = await fetch('/api/public' + (date ? `?date=${date}` : ''));
+  const d = await res.json();
+  date ??= d.date;
+  $('#date').textContent = d.date;
+  $('#updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+  const times = '<span></span>' + Array.from({ length: 12 }, (_, i) => `<span class="t">${pad(i * 2)}:00</span>`).join('');
+  const boxes = (bits) => [...bits].map((b, i) => `<span class="c ${b === '1' ? 'x' : ''} ${i === d.nowSlot ? 'now' : ''}"></span>`).join('');
+  $('#rooms').innerHTML = d.rooms.map((r) => `<section class="room">
+      <h2>ROOM ${esc(r.room)}${d.nowSlot >= 0 ? `<small>${r.occupiedNow ? '● occupied now' : '○ free now'}</small>` : ''}</h2>
+      <div class="grid">${times}
+        <span>BOOKED:</span>${boxes(r.booked)}
+        <span>OCCUPIED:</span>${boxes(r.occupied)}
+      </div>
+    </section>`).join('') || '<p>No rooms yet.</p>';
+}
+const shift = (days) => {
+  const [y, m, d] = date.split('-').map(Number);
+  date = fmtDate(new Date(y, m - 1, d + days));
+  load();
+};
+$('#prev').onclick = () => shift(-1);
+$('#next').onclick = () => shift(1);
+$('#today').onclick = () => { date = null; load(); };
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

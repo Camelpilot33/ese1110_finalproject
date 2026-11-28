@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Obsv admin</title>
+<style>
+  :root {
+    --bg: #f5f5f3; --card: #fff; --fg: #1b1b1b; --mute: #6b6b6b; --line: #e0e0dc; --track: #eeeeea;
+    --raw: #e8590c; --occ: #1971c2; --book: #222; --now: #e03131; --ok: #2b8a3e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131313; --card: #1d1d1d; --fg: #ececec; --mute: #9a9a9a; --line: #333; --track: #2a2a2a; --book: #e5e5e5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+  h1 { font-size: 16px; margin: 0 auto 0 0; }
+  main { padding: 16px; display: grid; gap: 12px; max-width: 1100px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .top { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+  .top h2 { margin: 0; font-size: 16px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); }
+  .badge.on { background: var(--occ); color: #fff; border-color: transparent; }
+  .mute { color: var(--mute); font-size: 12px; }
+  .row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; margin-top: 4px; }
+  .row > span { font-size: 12px; color: var(--mute); }
+  .track { position: relative; height: 18px; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .bar { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+  .raw .bar { background: var(--raw); }
+  .occ .bar { background: var(--occ); }
+  .nowline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--now); }
+  .slots { display: grid; grid-template-columns: repeat(48, 1fr); gap: 1px; user-select: none; touch-action: none; }
+  .slots div { height: 18px; background: var(--track); cursor: pointer; }
+  .slots div.b { background: var(--book); }
+  .slots div.cur { box-shadow: inset 0 -3px var(--now); }
+  .axis { position: relative; height: 14px; font-size: 10px; color: var(--mute); }
+  .axis i { position: absolute; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--mute); }
+  .legend b { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
+  button, input, select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+  button { cursor: pointer; }
+  form { display: flex; gap: 8px; }
+  a { color: var(--occ); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Obsv</h1>
+  <button id="prev" aria-label="Previous day">‹</button>
+  <input type="date" id="date">
+  <button id="next" aria-label="Next day">›</button>
+  <button id="today">Today</button>
+  <select id="view">
+    <option value="day">Whole day</option>
+    <option value="hour">Last hour (live)</option>
+  </select>
+</header>
+<main>
+  <div class="legend">
+    <span><b style="background:var(--raw)"></b>Raw: PIR output high</span>
+    <span><b style="background:var(--occ)"></b>Occupied: ons &lt; 5 min apart merged; occupied now = motion in last 5 min</span>
+    <span><b style="background:var(--book)"></b>Booked: click or drag to toggle 30-min slots</span>
+  </div>
+  <div id="rooms"></div>
+  <div class="card">
+    <form id="add"><input id="newroom" placeholder="Room number" required pattern="[A-Za-z0-9-]{1,16}"><button>Add room</button></form>
+    <p class="mute" id="public"></p>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const pad = (n) => String(n).padStart(2, '0');
+const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const slotLabel = (i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+let date = fmtDate(new Date()), view = 'day', data = null, drag = null;
+
+async function load() {
+  if (drag) return;
+  const q = new URLSearchParams({ date });
+  if (view === 'hour') { const now = Date.now(); q.set('from', now - 3600e3); q.set('to', now); }
+  const res = await fetch('/api/day?' + q);
+  data = await res.json();
+  render();
+}
+
+function ticks(from, to) {
+  const step = view === 'hour' ? 10 * 60e3 : 2 * 3600e3;
+  const out = [];
+  if (view === 'hour') {
+    for (let t = Math.ceil(from / step) * step; t <= to; t += step) out.push([t, fmtTime(t)]);
+  } else {
+    for (let h = 0; h <= 24; h += 2) out.push([from + h * 3600e3, pad(h)]);
+  }
+  return out.map(([t, label]) => `<i style="left:${(100 * (t - from)) / (to - from)}%">${label}</i>`).join('');
+}
+
+function render() {
+  $('#date').value = date;
+  $('#view').value = view;
+  const { from, to, now } = data, span = to - from;
+  const pct = (t) => `${(100 * (t - from)) / span}%`;
+  const bars = (list) => list.map(([a, b]) =>
+    `<div class="bar" style="left:${pct(a)};width:${(100 * (b - a)) / span}%" title="${fmtTime(a)} – ${fmtTime(b)}"></div>`).join('');
+  const nowLine = now >= from && now <= to ? `<div class="nowline" style="left:${pct(now)}"></div>` : '';
+  const axis = ticks(from, to);
+
+  $('#rooms').innerHTML = data.rooms.map((r) => {
+    const sensors = r.devices.length ? r.devices.map((d) => d.online
+      ? `sensor ${esc(d.id)} online${d.rssi ? `, ${d.rssi} dBm` : ''}`
+      : `sensor ${esc(d.id)} offline since ${fmtTime(d.lastSeen)}`).join(' · ') : 'no sensor yet';
+    return `<section class="card">
+      <div class="top"><h2>Room ${esc(r.room)}</h2>
+        <span class="badge ${r.occupiedNow ? 'on' : ''}">${r.occupiedNow ? 'Occupied now' : 'Free'}</span>
+        <span class="mute">${sensors}</span></div>
+      <div class="row"><span></span><div class="axis">${axis}</div></div>
+      <div class="row raw"><span>Raw</span><div class="track">${bars(r.raw)}${nowLine}</div></div>
+      <div class="row occ"><span>Occupied</span><div class="track">${bars(r.occupied)}${nowLine}</div></div>
+      ${view === 'day' ? `<div class="row"><span>Booked</span><div class="slots" data-room="${esc(r.room)}">${[...r.booked].map((c, i) =>
+        `<div data-i="${i}" class="${c === '1' ? 'b' : ''} ${i === data.nowSlot ? 'cur' : ''}" title="${slotLabel(i)}–${slotLabel(i + 1)}"></div>`).join('')}</div></div>` : ''}
+    </section>`;
+  }).join('') || '<p class="mute">No rooms yet. Flash a sensor (scripts/flash.sh) or add a room below.</p>';
+
+  const pub = `http://localhost:${data.publicPort}`;
+  $('#public').innerHTML = `Public page: <a href="${pub}" target="_blank">${pub}</a>`;
+}
+
+// Booking: press on a slot, drag, release to save. Every slot between the
+// first and the current one gets the first slot's new value.
+const paint = (to) => {
+  const [a, b] = [Math.min(drag.start, to), Math.max(drag.start, to)];
+  [...drag.grid.children].forEach((c, i) => c.classList.toggle('b', i >= a && i <= b ? drag.value : drag.before[i]));
+};
+document.addEventListener('pointerdown', (e) => {
+  const cell = e.target.closest('.slots > div');
+  if (!cell) return;
+  const grid = cell.parentElement;
+  const before = [...grid.children].map((c) => c.classList.contains('b'));
+  drag = { grid, before, start: +cell.dataset.i, value: !cell.classList.contains('b') };
+  paint(drag.start);
+  e.preventDefault();
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (el && el.parentElement === drag.grid) paint(+el.dataset.i);
+});
+document.addEventListener('pointerup', async () => {
+  if (!drag) return;
+  const { grid } = drag;
+  const slots = [...grid.children].map((c) => (c.classList.contains('b') ? '1' : '0')).join('');
+  await fetch('/api/bookings', { method: 'PUT', body: JSON.stringify({ room: grid.dataset.room, date, slots }) });
+  drag = null;
+  load();
+});
+
+const shift = (days) => {
+  const [y, m, d] = date.split('-').map(Number);
+  date = fmtDate(new Date(y, m - 1, d + days));
+  load();
+};
+$('#prev').onclick = () => shift(-1);
+$('#next').onclick = () => shift(1);
+$('#today').onclick = () => { date = fmtDate(new Date()); load(); };
+$('#date').onchange = (e) => { if (e.target.value) { date = e.target.value; load(); } };
+$('#view').onchange = (e) => { view = e.target.value; if (view === 'hour') date = fmtDate(new Date()); load(); };
+$('#add').onsubmit = async (e) => {
+  e.preventDefault();
+  await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ room: $('#newroom').value }) });
+  $('#newroom').value = '';
+  load();
+};
+
+load();
+setInterval(load, 3000);
+</script>
+</body>
+</html>

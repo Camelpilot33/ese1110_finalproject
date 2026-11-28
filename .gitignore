@@ -1,0 +1,9 @@
+# leftovers from the old branches
+firmware/
+mobile/
+server/
+# generated / secret
+build/
+webserver/data/
+sensor/config.h
+sensor/wifi.env
