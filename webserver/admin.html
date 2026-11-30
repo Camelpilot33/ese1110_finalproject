@@ -112,10 +112,16 @@ function render() {
     const sensors = r.devices.length ? r.devices.map((d) => d.online
       ? `sensor ${esc(d.id)} online${d.rssi ? `, ${d.rssi} dBm` : ''}`
       : `sensor ${esc(d.id)} offline since ${fmtTime(d.lastSeen)}`).join(' · ') : 'no sensor yet';
+    const e = r.env;
+    const air = e ? [
+      e.aqi && `AQI ${e.aqi}${e.state && e.state !== 'ok' ? ` (${e.state})` : ''}`,
+      e.tvoc != null && `TVOC ${e.tvoc} ppb`, e.eco2 != null && `eCO₂ ${e.eco2} ppm`,
+      e.t != null && `${e.t.toFixed(1)} °C`, e.rh != null && `${Math.round(e.rh)}% RH`,
+    ].filter(Boolean).join(' · ') : '';
     return `<section class="card">
       <div class="top"><h2>Room ${esc(r.room)}</h2>
         <span class="badge ${r.occupiedNow ? 'on' : ''}">${r.occupiedNow ? 'Occupied now' : 'Free'}</span>
-        <span class="mute">${sensors}</span></div>
+        <span class="mute">${sensors}</span>${air ? `<span class="mute">${air}</span>` : ''}</div>
       <div class="row"><span></span><div class="axis">${axis}</div></div>
       <div class="row raw"><span>Raw</span><div class="track">${bars(r.raw)}${nowLine}</div></div>
       <div class="row occ"><span>Occupied</span><div class="track">${bars(r.occupied)}${nowLine}</div></div>

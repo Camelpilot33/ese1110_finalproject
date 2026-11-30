@@ -53,6 +53,13 @@
   .chip.use { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .chip.free { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
   .chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  /* AQI 1-5 (ENS160 / UBA scale): green -> lime -> yellow -> orange -> red.
+     Text is the hue mixed toward --ink, so it darkens in light mode and lightens in dark. */
+  .chip.aqi { display: inline-flex; align-items: center; gap: 6px; border-color: transparent;
+              color: color-mix(in srgb, var(--c) 70%, var(--ink)); background: color-mix(in srgb, var(--c) 16%, transparent); }
+  .chip.aqi::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .aqi1 { --c: #2f9e44; } .aqi2 { --c: #74b816; } .aqi3 { --c: #f2b705; } .aqi4 { --c: #f76707; } .aqi5 { --c: #e03131; }
+  .chip.env { font-weight: 500; color: var(--ink); }
   .stats { margin-left: auto; font-size: 12px; color: var(--mute); }
   .stats b { color: var(--ink); font-weight: 600; }
   .stats .w b { color: var(--warn); }
@@ -137,6 +144,23 @@ function status(r, live) {
   return '<span class="chip free">Free</span>';
 }
 
+// Air chips from the room's ENS160 + AHT21: AQI (colour-coded), temperature, humidity.
+const AQI_NAME = ['', 'Excellent', 'Good', 'Moderate', 'Poor', 'Unhealthy'];
+function air(r, live) {
+  const e = r.env;
+  if (!live || !e) return '';
+  let out = '';
+  if (e.aqi && e.state === 'ok') {
+    const detail = [e.tvoc != null && `TVOC ${e.tvoc} ppb`, e.eco2 != null && `eCO₂ ${e.eco2} ppm`].filter(Boolean).join(' · ');
+    out += `<span class="chip aqi aqi${e.aqi}" title="Air quality index (1 best – 5 worst)${detail ? ' · ' + detail : ''}">AQI ${e.aqi} · ${AQI_NAME[e.aqi]}</span>`;
+  } else if (e.state === 'warm-up' || e.state === 'start-up') {
+    out += '<span class="chip" title="The air sensor needs a few minutes after power-up (about an hour the first time)">AQI warming up</span>';
+  }
+  if (e.t != null) out += `<span class="chip env" title="Temperature">${e.t.toFixed(1)} °C</span>`;
+  if (e.rh != null) out += `<span class="chip env" title="Relative humidity">${Math.round(e.rh)}% RH</span>`;
+  return out;
+}
+
 function render(d) {
   const isToday = d.date === d.today, past = d.date < d.today;
   const live = isToday ? { slot: d.nowSlot } : null;
@@ -183,7 +207,7 @@ function render(d) {
       ? `<b>${hours(booked)}</b> booked`
       : `<b>${hours(booked)}</b> booked · <b>${hours(used)}</b> occupied${wasted ? ` · <span class="w"><b>${hours(wasted)}</b> booked but empty</span>` : ''}`;
     return `<section class="room">
-      <div class="head"><h2>ROOM ${esc(r.room)}</h2>${status(r, live)}<span class="stats">${stats}</span></div>
+      <div class="head"><h2>ROOM ${esc(r.room)}</h2>${status(r, live)}${air(r, live)}<span class="stats">${stats}</span></div>
       <div class="scroll"><div class="grid">${times}${row(r, 'booked', 'BOOKED')}${row(r, 'occupied', 'OCCUPIED')}${nowLine}</div></div>
     </section>`;
   }).join('') || '<div class="empty">No rooms yet.</div>';

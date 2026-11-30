@@ -61,7 +61,21 @@ function addRoom(r) {
   writeJson('rooms.json', [...rooms]);
 }
 
-function report({ device, room, m, rssi }, now) {
+// Air reading from the optional ENS160 + AHT21: keep only well-formed fields.
+const ENV_STATES = ['ok', 'warm-up', 'start-up', 'invalid'];
+function parseEnv(b) {
+  const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined);
+  const env = {
+    t: num(b.t, -40, 85), rh: num(b.rh, 0, 100),
+    aqi: Number.isInteger(b.aqi) ? num(b.aqi, 1, 5) : undefined,
+    tvoc: num(b.tvoc, 0, 65000), eco2: num(b.eco2, 0, 65000),
+    state: ENV_STATES[b.envState],
+  };
+  for (const k in env) if (env[k] === undefined) delete env[k];
+  return Object.keys(env).length ? env : null;
+}
+
+function report({ device, room, m, rssi, env }, now) {
   const d = devices[device] ?? (devices[device] = { m: 0 });
   // Back after being offline while on: count it as off from when we last heard it.
   if (d.m === 1 && d.lastSeen && now - d.lastSeen > OFFLINE_MS) {
@@ -79,6 +93,7 @@ function report({ device, room, m, rssi }, now) {
   }
   if (!d.lastSeen || d.room !== room) console.log(`sensor ${device} reporting for room ${room}`);
   Object.assign(d, { room, m, lastSeen: now, rssi });
+  if (env) d.env = { ...env, at: now };
   addRoom(room);
   writeJson('devices.json', devices);
 }
@@ -153,11 +168,16 @@ function day(date, now, win) {
     rooms: [...rooms].sort(byRoom).map((room) => {
       const raw = rawIntervals(room, now);
       const { occupied, occupiedNow } = occupiedIntervals(raw, now);
+      // Latest air reading from an online sensor in the room, if any.
+      const env = Object.values(devices)
+        .filter((d) => d.room === room && d.env && now - d.lastSeen <= OFFLINE_MS)
+        .map((d) => d.env).sort((a, b) => b.at - a.at)[0] ?? null;
       return {
         room,
         booked: bookings[room]?.[date] ?? '0'.repeat(SLOTS),
         occupiedSlots: toSlots(occupied, edges),
         occupiedNow,
+        env,
         raw: clip(raw),
         occupied: clip(occupied),
         devices: Object.entries(devices).filter(([, d]) => d.room === room).map(([id, d]) => ({
@@ -199,7 +219,7 @@ http.createServer(async (req, res) => {
       if (!/^[0-9a-f]{6,12}$/.test(b.device) || !ROOM_RE.test(b.room) || ![0, 1].includes(b.m)) {
         return send(res, 400, { error: 'bad report' });
       }
-      report({ device: b.device, room: b.room, m: b.m, rssi: Number(b.rssi) || null }, now);
+      report({ device: b.device, room: b.room, m: b.m, rssi: Number(b.rssi) || null, env: parseEnv(b) }, now);
       return send(res, 200, { ok: true });
     }
     if (!isLocal(req)) {
@@ -246,6 +266,7 @@ http.createServer((req, res) => {
       rooms: d.rooms.map((r) => ({
         room: r.room, booked: r.booked, occupied: r.occupiedSlots, occupiedNow: r.occupiedNow,
         sensor: !r.devices.length ? 'none' : r.devices.some((x) => x.online) ? 'online' : 'offline',
+        env: r.env,
       })),
     });
   }
