@@ -242,8 +242,11 @@ http.createServer((req, res) => {
     const date = isDate(url.searchParams.get('date')) ? url.searchParams.get('date') : today(now);
     const d = day(date, now);
     return send(res, 200, {
-      date, now, nowSlot: d.nowSlot,
-      rooms: d.rooms.map((r) => ({ room: r.room, booked: r.booked, occupied: r.occupiedSlots, occupiedNow: r.occupiedNow })),
+      date, today: today(now), now, nowSlot: d.nowSlot,
+      rooms: d.rooms.map((r) => ({
+        room: r.room, booked: r.booked, occupied: r.occupiedSlots, occupiedNow: r.occupiedNow,
+        sensor: !r.devices.length ? 'none' : r.devices.some((x) => x.online) ? 'online' : 'offline',
+      })),
     });
   }
   send(res, 404, { error: 'not found' });

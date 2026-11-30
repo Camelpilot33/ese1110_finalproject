@@ -3,68 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Room occupancy</title>
+<title>Study Room Occupancy</title>
 <style>
+  :root {
+    --bg: #fafaf8; --card: #fff; --ink: #111; --mute: #6b6b66; --faint: #b9b9b2; --line: #e4e4df;
+    --box: #fff; --now: #e03131; --warn: #b35c00; --warn-bg: #fff3e0; --ok: #2b8a3e; --ok-bg: #ebfbee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121212; --card: #1b1b1b; --ink: #f2f2f2; --mute: #9d9d97; --faint: #4a4a46; --line: #2e2e2b;
+      --box: #1b1b1b; --warn: #ffb95e; --warn-bg: #3a2a12; --ok: #69db7c; --ok-bg: #16301c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121212; --card: #1b1b1b; --ink: #f2f2f2; --mute: #9d9d97; --faint: #4a4a46; --line: #2e2e2b;
+    --box: #1b1b1b; --warn: #ffb95e; --warn-bg: #3a2a12; --ok: #69db7c; --ok-bg: #16301c;
+  }
+  :root { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 16px; background: #fff; color: #000; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
-  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-  h1 { font-size: 16px; margin: 0 auto 0 0; }
-  button { font: inherit; background: #fff; color: #000; border: 1px solid #000; padding: 2px 8px; cursor: pointer; }
-  .note { color: #555; font-size: 12px; margin: 0 0 12px; }
-  .wrap { overflow-x: auto; }
-  .room { margin: 0 0 20px; min-width: 620px; }
-  .room h2 { font-size: 14px; margin: 0 0 4px; }
-  .room h2 small { font-weight: normal; margin-left: 8px; }
-  .grid { display: grid; grid-template-columns: 84px repeat(48, minmax(0, 1fr)); gap: 2px; align-items: center; }
-  .grid .t { grid-column: span 4; font-size: 11px; color: #555; }
-  .c { height: 18px; border: 1px solid #000; background: #fff; }
-  .c.x { background: #000; }
-  .c.now { outline: 2px solid #e03131; outline-offset: 1px; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; margin-bottom: 16px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  header p { margin: 2px 0 0; color: var(--mute); font-size: 13px; }
+  .nav { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .nav button { font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .nav button:hover { border-color: var(--mute); }
+  .nav button:disabled { opacity: 0.4; cursor: default; }
+  .nav #theme { width: 34px; padding: 5px 0; margin-left: 6px; font-size: 15px; line-height: 1; }
+  .nav .day { min-width: 150px; text-align: center; font-weight: 600; font-size: 14px; }
+
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 0 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mute); }
+  .bar .live { display: inline-flex; align-items: center; gap: 6px; }
+  .bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .bar .live.stale::before { background: var(--now); }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--ink); background: var(--box); }
+  .key i.x { background: var(--ink); }
+  .key i.f { border-color: var(--faint); background: transparent; }
+  .key i.n { width: 2px; border: 0; background: var(--now); }
+
+  .room { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 12px; margin-bottom: 12px; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
+  .head h2 { margin: 0; font: 700 15px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.04em; }
+  .chip { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--mute); }
+  .chip.use { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip.free { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .stats { margin-left: auto; font-size: 12px; color: var(--mute); }
+  .stats b { color: var(--ink); font-weight: 600; }
+  .stats .w b { color: var(--warn); }
+
+  .scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-bottom: 8px; }
+  .grid { position: relative; display: grid; grid-template-columns: 88px repeat(48, minmax(13px, 1fr)); column-gap: 0; row-gap: 6px; min-width: 760px;
+          font: 11px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .lab { position: sticky; left: 0; z-index: 2; background: var(--card); color: var(--mute); font-size: 11px; letter-spacing: 0.04em; align-self: center; padding-right: 8px; }
+  .t { grid-column: span 4; color: var(--mute); padding-bottom: 2px; border-left: 1px solid var(--line); padding-left: 3px; }
+  /* Each row is one continuous bar: outline + faint ticks every 2 h (matching the
+     time labels), filled stretches drawn on top, invisible 30-min cells for tooltips. */
+  .track { grid-column: 2 / -1; position: relative; display: flex; height: 22px; border-radius: 4px; overflow: hidden;
+         background: var(--box) repeating-linear-gradient(to right, transparent 0 calc(100% / 12 - 1px), var(--line) calc(100% / 12 - 1px) calc(100% / 12));
+         box-shadow: inset 0 0 0 1px var(--ink); }
+  .track .run { position: absolute; top: 0; bottom: 0; background: var(--ink); }
+  .track .fut { position: absolute; top: 1px; bottom: 1px; right: 1px; background: var(--card); opacity: 0.75; }
+  .track i { flex: 1; position: relative; z-index: 1; }
+  .track i:hover { background: color-mix(in srgb, var(--now) 25%, transparent); }
+  .nowline { position: absolute; top: 14px; bottom: 0; width: 2px; background: var(--now); border-radius: 1px; z-index: 1; pointer-events: none; }
+
+  .empty { padding: 40px 16px; text-align: center; color: var(--mute); border: 1px dashed var(--line); border-radius: 10px; }
+  footer { margin-top: 18px; font-size: 12px; color: var(--mute); }
+  @media (max-width: 560px) {
+    header h1 { font-size: 19px; }
+    .nav { margin-left: 0; width: 100%; }
+    .nav .day { flex: 1; }
+    .stats { margin-left: 0; width: 100%; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Group study rooms</h1>
-  <button id="prev" aria-label="Previous day">‹</button>
-  <span id="date"></span>
-  <button id="next" aria-label="Next day">›</button>
-  <button id="today">Today</button>
-</header>
-<p class="note">Each box is 30 minutes. Black = booked / occupied. Occupied means motion, with gaps under 5 min joined. <span id="updated"></span></p>
-<div class="wrap" id="rooms"></div>
+<div class="page">
+  <header>
+    <div>
+      <h1>Group study rooms</h1>
+      <p>Booked vs. actually used, from a motion sensor in each room.</p>
+    </div>
+    <div class="nav">
+      <button id="prev" aria-label="Previous day">←</button>
+      <span class="day" id="day"></span>
+      <button id="next" aria-label="Next day">→</button>
+      <button id="today">Today</button>
+      <button id="theme" aria-label="Switch light/dark mode"></button>
+    </div>
+  </header>
+  <div class="bar">
+    <span class="live" id="live">Connecting…</span>
+    <span class="key"><i></i>no</span>
+    <span class="key"><i class="x"></i>booked / occupied</span>
+    <span class="key"><i class="f"></i>not yet</span>
+    <span class="key"><i class="n"></i>now</span>
+    <span>Each box is 30 min. Occupied = motion, with gaps under 5 min joined.</span>
+  </div>
+  <main id="rooms"></main>
+  <footer>Updates every 15 seconds.</footer>
+</div>
 <script>
 const $ = (s) => document.querySelector(s);
 const pad = (n) => String(n).padStart(2, '0');
-const fmtDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-let date = null; // null = server's today
+const slotTime = (i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`;
+const hours = (n) => (n / 2).toString().replace(/\.0$/, '') + ' h';
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+let date = null, scrolled = false, lastOk = 0;
+
+function dayLabel(date, today) {
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const name = dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const diff = Math.round((dt - new Date(...today.split('-').map((v, i) => (i === 1 ? v - 1 : +v)))) / 864e5);
+  return diff === 0 ? `Today · ${name}` : diff === -1 ? `Yesterday · ${name}` : diff === 1 ? `Tomorrow · ${name}` : name;
+}
+
+function status(r, live) {
+  if (!live) return '';
+  if (r.sensor === 'none') return '<span class="chip">No sensor</span>';
+  if (r.sensor === 'offline') return '<span class="chip">Sensor offline</span>';
+  const booked = r.booked[live.slot] === '1';
+  if (r.occupiedNow && booked) return '<span class="chip use">In use</span>';
+  if (r.occupiedNow) return '<span class="chip warn">In use · not booked</span>';
+  if (booked) return '<span class="chip warn">Booked · empty</span>';
+  return '<span class="chip free">Free</span>';
+}
+
+function render(d) {
+  const isToday = d.date === d.today, past = d.date < d.today;
+  const live = isToday ? { slot: d.nowSlot } : null;
+  // slots that have already happened (occupancy known)
+  const done = (i) => past || (isToday && i <= d.nowSlot);
+  $('#day').textContent = dayLabel(d.date, d.today);
+  $('#today').disabled = isToday;
+
+  const times = '<span class="lab"></span>' + Array.from({ length: 12 }, (_, i) => `<span class="t">${pad(i * 2)}:00</span>`).join('');
+  const pct = (i) => `${(i / 48) * 100}%`;
+  const row = (r, key, label) => {
+    const bits = r[key];
+    let runs = '';
+    for (let i = 0; i < 48; i++) {
+      if (bits[i] !== '1') continue;
+      let j = i;
+      while (j < 48 && bits[j] === '1') j++;
+      runs += `<span class="run" style="left:${pct(i)};width:${pct(j - i)}"></span>`;
+      i = j;
+    }
+    const firstFuture = key !== 'occupied' ? 48 : past ? 48 : isToday ? d.nowSlot + 1 : 0;
+    const fut = firstFuture < 48 ? `<span class="fut" style="left:${pct(firstFuture)}"></span>` : '';
+    const cells = [...bits].map((b, i) => {
+      const what = key === 'booked' ? (b === '1' ? 'booked' : 'not booked') : i >= firstFuture ? 'not yet' : b === '1' ? 'occupied' : 'empty';
+      return `<i title="Room ${esc(r.room)} · ${slotTime(i)}–${slotTime(i + 1)} · ${what}"></i>`;
+    }).join('');
+    return `<span class="lab">${label}</span><div class="track">${runs}${fut}${cells}</div>`;
+  };
+
+  // now line position: label column + fraction of the day
+  const [y, m, dd] = d.date.split('-').map(Number);
+  const frac = (d.now - new Date(y, m - 1, dd).getTime()) / 864e5;
+  const nowLine = isToday ? `<span class="nowline" style="left:calc(88px + (100% - 88px) * ${frac.toFixed(5)} - 1px)"></span>` : '';
+
+  $('#rooms').innerHTML = d.rooms.map((r) => {
+    let booked = 0, used = 0, wasted = 0;
+    for (let i = 0; i < 48; i++) {
+      const b = r.booked[i] === '1', o = r.occupied[i] === '1';
+      booked += b;
+      if (done(i)) used += o;
+      if (past || (isToday && i < d.nowSlot)) wasted += b && !o; // only finished slots
+    }
+    const stats = d.date > d.today
+      ? `<b>${hours(booked)}</b> booked`
+      : `<b>${hours(booked)}</b> booked · <b>${hours(used)}</b> occupied${wasted ? ` · <span class="w"><b>${hours(wasted)}</b> booked but empty</span>` : ''}`;
+    return `<section class="room">
+      <div class="head"><h2>ROOM ${esc(r.room)}</h2>${status(r, live)}<span class="stats">${stats}</span></div>
+      <div class="scroll"><div class="grid">${times}${row(r, 'booked', 'BOOKED')}${row(r, 'occupied', 'OCCUPIED')}${nowLine}</div></div>
+    </section>`;
+  }).join('') || '<div class="empty">No rooms yet.</div>';
+
+  // On narrow screens, start scrolled so "now" is in view.
+  if (isToday && !scrolled) {
+    scrolled = true;
+    document.querySelectorAll('.scroll').forEach((s) => { s.scrollLeft = Math.max(0, frac * s.scrollWidth - s.clientWidth / 3); });
+  }
+}
 
 async function load() {
-  const res = await fetch('/api/public' + (date ? `?date=${date}` : ''));
-  const d = await res.json();
-  date ??= d.date;
-  $('#date').textContent = d.date;
-  $('#updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
-  const times = '<span></span>' + Array.from({ length: 12 }, (_, i) => `<span class="t">${pad(i * 2)}:00</span>`).join('');
-  const boxes = (bits) => [...bits].map((b, i) => `<span class="c ${b === '1' ? 'x' : ''} ${i === d.nowSlot ? 'now' : ''}"></span>`).join('');
-  $('#rooms').innerHTML = d.rooms.map((r) => `<section class="room">
-      <h2>ROOM ${esc(r.room)}${d.nowSlot >= 0 ? `<small>${r.occupiedNow ? '● occupied now' : '○ free now'}</small>` : ''}</h2>
-      <div class="grid">${times}
-        <span>BOOKED:</span>${boxes(r.booked)}
-        <span>OCCUPIED:</span>${boxes(r.occupied)}
-      </div>
-    </section>`).join('') || '<p>No rooms yet.</p>';
+  try {
+    const res = await fetch('/api/public' + (date ? `?date=${date}` : ''));
+    const d = await res.json();
+    date ??= d.date;
+    lastOk = Date.now();
+    render(d);
+    $('#live').className = 'live';
+    $('#live').textContent = `Live · updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  } catch {
+    $('#live').className = 'live stale';
+    $('#live').textContent = lastOk ? 'Can’t reach the server; showing last data' : 'Can’t reach the server';
+  }
 }
-const shift = (days) => {
+const shift = (n) => {
   const [y, m, d] = date.split('-').map(Number);
-  date = fmtDate(new Date(y, m - 1, d + days));
+  date = ymd(new Date(y, m - 1, d + n));
+  scrolled = false;
   load();
 };
 $('#prev').onclick = () => shift(-1);
 $('#next').onclick = () => shift(1);
-$('#today').onclick = () => { date = null; load(); };
+$('#today').onclick = () => { date = null; scrolled = false; load(); };
+
+// Light/dark switch. Follows the device setting until clicked, then remembers the choice.
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.dataset.theme || (prefersDark.matches ? 'dark' : 'light')) === 'dark';
+const showThemeButton = () => {
+  $('#theme').textContent = isDark() ? '☀' : '☾';
+  $('#theme').title = isDark() ? 'Switch to light mode' : 'Switch to dark mode';
+};
+try { const saved = localStorage.getItem('theme'); if (saved) document.documentElement.dataset.theme = saved; } catch {}
+$('#theme').onclick = () => {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('theme', next); } catch {}
+  showThemeButton();
+};
+prefersDark.addEventListener('change', showThemeButton);
+showThemeButton();
 load();
-setInterval(load, 30000);
+setInterval(load, 15000);
 </script>
 </body>
 </html>

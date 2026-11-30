@@ -8,12 +8,17 @@
 
 const int PIR_PIN = 2;
 const unsigned long HEARTBEAT_MS = 30000;
-const unsigned long RETRY_MS = 2000;
+const unsigned long RETRY_MS = 6000;  // longer than BLANK_MS so retries never keep the PIR muted
+// Wi-Fi transmit bursts can make the HC-SR501 fire a short false pulse (~1 s).
+// For this long after each send, PIR changes are ignored; real motion that is
+// still going on afterwards is picked up when the window ends.
+const unsigned long BLANK_MS = 4000;
 
 String deviceId;
-int level = -1;              // last PIR level read
+int level = -1;              // last PIR level reported
 bool unsent = false;         // last change not yet accepted by the server
 unsigned long lastSend = 0;
+unsigned long quietUntil = 0;
 
 bool sendReport(int m) {
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -26,6 +31,7 @@ bool sendReport(int m) {
                 "\",\"m\":" + m + ",\"rssi\":" + WiFi.RSSI() + "}";
   int code = http.POST(body);
   http.end();
+  quietUntil = millis() + BLANK_MS;
   if (code != 200) Serial.printf("report failed: %d\n", code);
   return code == 200;
 }
@@ -36,6 +42,7 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setTxPower(WIFI_POWER_11dBm);  // less RF next to the PIR; plenty for a room near an access point
   uint8_t mac[6];
   WiFi.macAddress(mac);
   char id[7];
@@ -55,7 +62,8 @@ void loop() {
 
   unsigned long now = millis();
   int m = digitalRead(PIR_PIN);
-  if (m != level) {
+  bool quiet = (long)(quietUntil - now) > 0;
+  if (m != level && !quiet) {
     level = m;
     Serial.printf("[%lus] %s\n", now / 1000, m ? "ON" : "OFF");
 #ifdef RGB_BUILTIN
@@ -63,8 +71,8 @@ void loop() {
 #endif
     unsent = !sendReport(m);
     lastSend = now;
-  } else if ((unsent && now - lastSend >= RETRY_MS) || now - lastSend >= HEARTBEAT_MS) {
-    unsent = !sendReport(m);
+  } else if (level >= 0 && ((unsent && now - lastSend >= RETRY_MS) || now - lastSend >= HEARTBEAT_MS)) {
+    unsent = !sendReport(level);
     lastSend = now;
   }
   delay(20);

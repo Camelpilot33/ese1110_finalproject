@@ -3,7 +3,8 @@
 #   scripts/flash.sh            asks for the room number
 #   scripts/flash.sh 204        room 204
 #   scripts/flash.sh 204 --port /dev/ttyUSB1
-# Wi-Fi name/password are asked once and saved in sensor/wifi.env (git-ignored).
+# Wi-Fi name, username (only for WPA2-Enterprise networks like AirPennNet) and
+# password are asked once and saved in sensor/wifi.env (git-ignored).
 # The sensor reports to this computer's current IP; set OBSV_SERVER_URL to override.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,8 +49,9 @@ if [ -f "$SKETCH/wifi.env" ]; then
   . "$SKETCH/wifi.env"
 else
   read -rp "Wi-Fi name: " WIFI_SSID
+  read -rp "Wi-Fi username (blank if the network only has a password): " WIFI_USER
   read -rsp "Wi-Fi password: " WIFI_PASS; echo
-  printf 'WIFI_SSID=%q\nWIFI_PASS=%q\n' "$WIFI_SSID" "$WIFI_PASS" > "$SKETCH/wifi.env"
+  printf 'WIFI_SSID=%q\nWIFI_USER=%q\nWIFI_PASS=%q\n' "$WIFI_SSID" "$WIFI_USER" "$WIFI_PASS" > "$SKETCH/wifi.env"
   chmod 600 "$SKETCH/wifi.env"
 fi
 
@@ -71,6 +73,7 @@ cat > "$SKETCH/config.h" <<EOF
 #define ROOM $(cstr "$ROOM")
 #define TOKEN $(cstr "$(tr -d '\n' < "$TOKEN_FILE")")
 EOF
+if [ -n "${WIFI_USER:-}" ]; then echo "#define WIFI_USER $(cstr "$WIFI_USER")" >> "$SKETCH/config.h"; fi
 
 FQBN=esp32:esp32:esp32c6
 # Plugged into the C6's own USB port (Espressif vendor id 303a): serial is USB CDC.
@@ -96,6 +99,6 @@ for _ in $(seq 60); do
   if [ -n "$ID" ]; then echo "Sensor $ID is reporting for room $ROOM. Unplug it and put it in the room."; exit 0; fi
   sleep 1
 done
-echo "No report yet. Check Wi-Fi name/password (delete sensor/wifi.env to re-enter) and watch the board:"
+echo "No report yet. Check Wi-Fi name/username/password (delete sensor/wifi.env to re-enter) and watch the board:"
 echo "  arduino-cli monitor -p $SERIAL_PORT -c baudrate=115200"
 exit 1
