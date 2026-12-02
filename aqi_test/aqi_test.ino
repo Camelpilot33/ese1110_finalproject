@@ -68,8 +68,9 @@ void setup() {
     readReg(ens, 0x00, id, 2);  // PART_ID, little-endian, should be 0x0160
     Serial.printf("ENS160 found at 0x%02X, part id 0x%04X%s\n", ens, id[0] | (id[1] << 8),
                   (id[0] | (id[1] << 8)) == 0x0160 ? "" : " (expected 0x0160)");
-    uint8_t mode = 0x02;  // OPMODE = standard
-    writeReg(ens, 0x10, &mode, 1);
+    uint8_t mode = 0;  // OPMODE: only set standard if not already running (rewriting restarts warm-up)
+    readReg(ens, 0x10, &mode, 1);
+    if (mode != 0x02) { mode = 0x02; writeReg(ens, 0x10, &mode, 1); }
     Serial.println("ENS160 needs ~3 min to warm up (and up to 1 h the very first time) before values settle");
   } else {
     Serial.println("ENS160 NOT found (expected 0x53 or 0x52)");

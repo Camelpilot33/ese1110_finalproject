@@ -55,8 +55,21 @@ void envSetup() {
     delay(10);
   }
   for (uint8_t a : {0x53, 0x52}) if (i2cPresent(a)) { ens = a; break; }
-  if (ens) { const uint8_t standard = 0x02; i2cWrite(ens, 0x10, &standard, 1); }
   Serial.printf("AHT21 %s, ENS160 %s\n", hasAht ? "found" : "not found", ens ? "found" : "not found");
+  if (ens) {
+    // Only start the ENS160 if it isn't already running: rewriting the mode restarts its
+    // warm-up (~1 h the first time), and the ESP32 reboots (flashing, serial monitor) far
+    // more often than the module loses power.
+    uint8_t mode = 0;
+    i2cRead(ens, 0x10, &mode, 1);
+    if (mode == 0x02) {
+      Serial.println("ENS160 already running, warm-up continues");
+    } else {
+      const uint8_t standard = 0x02;
+      i2cWrite(ens, 0x10, &standard, 1);
+      Serial.println("ENS160 started (warm-up begins)");
+    }
+  }
 }
 
 void envRead() {
